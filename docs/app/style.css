@@ -300,3 +300,23 @@ dialog#expense-sheet[data-entry=income] { --entry-offset: 100%; }
 #content:has(#add-expense) { touch-action:pan-y pinch-zoom; }
 
 dialog#expense-sheet::before { display:none; }
+
+/* Compact date and category carousels in the quick expense form. */
+#expense-sheet .expense-date-top .date-picker { margin:0 0 5px; gap:6px; }
+#expense-sheet .expense-date-top .date-strip { gap:5px; }
+#expense-sheet .expense-date-top .date-tile,
+#expense-sheet .expense-date-top .calendar-tile { min-width:42px; min-height:44px; padding:2px 5px; }
+#expense-sheet .expense-date-top .date-tile { flex:0 0 42px; }
+#expense-sheet .expense-date-top .calendar-tile { margin:0; }
+#expense-sheet .expense-date-top .date-caption { margin:0 0 3px; font-size:11px; }
+#expense-sheet .category-strip { grid-template-rows:82px; grid-auto-columns:92px; }
+#expense-sheet .category-circle { width:48px; height:48px; flex-basis:48px; }
+#expense-sheet .category-circle>.pictogram { width:24px; height:24px; }
+#expense-sheet .category-tile { min-height:76px; gap:4px; }
+#expense-sheet .category-label { overflow-wrap:normal; }
+#settings-tag-editor .expense-tag-list .row { overflow-wrap:anywhere; }
+@media(max-height:620px) {
+  #expense-sheet .category-strip { grid-template-rows:74px; }
+  #expense-sheet .category-tile { min-height:68px; }
+  #expense-sheet .category-circle { width:43px; height:43px; flex-basis:43px; }
+}
