@@ -234,3 +234,69 @@ dialog#expense-sheet {
 dialog#expense-sheet { transform: none; scroll-padding-block: 12px; }
 #expense-back[hidden] + #flow-submit { grid-column: 1 / -1; }
 #expense-sheet .form-actions .primary { order: 0; }
+
+/* Full-screen entry with the steps and keypad fitted to a phone. */
+dialog#expense-sheet {
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  margin: 0;
+  padding: max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background: var(--bg);
+  animation: expense-enter 260ms cubic-bezier(.32,.72,0,1);
+  --entry-offset: -100%;
+}
+dialog#expense-sheet[data-entry=income] { --entry-offset: 100%; }
+@keyframes expense-enter { from { transform:translateX(var(--entry-offset)); } }
+#expense-sheet #page-form { max-width:440px; min-height:100%; margin:auto; display:flex; flex-direction:column; }
+#expense-sheet .expense-sheet-header button { min-height:36px; padding:4px 10px; }
+#expense-sheet #expense-step-title { margin:2px 0 6px; font-size:clamp(22px,6vw,28px); outline:none; }
+#expense-sheet .member-note { margin:0 0 4px; }
+#expense-sheet #amount { padding:3px 10px; min-height:38px; height:clamp(38px,7dvh,55px); font-size:clamp(26px,5dvh,36px); }
+#expense-sheet .expense-keypad { gap:5px; margin-top:6px; }
+#expense-sheet .expense-keypad button { min-height:0; height:clamp(33px,6dvh,52px); padding:0; line-height:1; }
+.expense-category-heading,.expense-date-inline { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#expense-sheet label { margin:4px 0; }
+.expense-category-heading button { min-height:34px; padding:1px 10px; }
+#expense-sheet .category-strip {
+  grid-template:repeat(2, minmax(51px,auto))/none;
+  grid-auto-flow:column;
+  grid-auto-columns:max(98px,calc((100% - 24px)/4));
+  gap:3px 8px;
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-inline:contain;
+  scroll-snap-type:x proximity;
+  margin:0 0 3px;
+  padding:3px 1px 4px;
+}
+#expense-sheet .category-tile { min-height:51px; padding:1px; gap:2px; scroll-snap-align:start; }
+#expense-sheet .category-circle { width:30px; height:30px; }
+#expense-sheet .category-circle>.pictogram { width:16px; height:16px; }
+#expense-sheet .category-label { font-size:11px; line-height:1.12; }
+#expense-sheet .expense-date-inline input { width:auto; min-height:36px; padding:3px 8px; }
+#expense-sheet #flow-error { margin:5px 0; }
+#expense-sheet #flow-error:empty { display:none; }
+#expense-sheet .form-actions { margin-top:auto; padding-top:8px; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:8px; }
+#expense-sheet .form-actions button { padding:8px; font-size:14px; }
+#expense-sheet .form-actions .primary { order:-1; }
+#expense-sheet #expense-back[hidden] + #expense-next[hidden] + #flow-submit { grid-column:1/-1; }
+.keyboard-open dialog#expense-sheet { bottom:var(--keyboard-gap,0px); height:var(--visual-height,100dvh); max-height:var(--visual-height,100dvh); }
+@media(prefers-reduced-motion:reduce) { dialog#expense-sheet { animation:none; } }
+#expense-sheet .category-strip { grid-template-rows:repeat(2,60px); grid-template-columns:none; }
+#expense-sheet .category-circle { flex:0 0 30px; }
+#expense-sheet .category-label { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+#expense-sheet .category-selected { width:14px; height:14px; }
+#expense-sheet .category-selected .pictogram { width:9px; height:9px; }
+@media(max-height:620px) {
+  #expense-sheet #page-form { line-height:1.25; }
+  #expense-sheet .expense-keypad button { height:32px; }
+  #expense-sheet .category-strip { grid-template-rows:repeat(2,56px); }
+}
+#expense-sheet #page-form { min-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)) - 12px); }
+.keyboard-open #expense-sheet #page-form { min-height:0; }
+#content:has(#add-expense) { touch-action:pan-y pinch-zoom; }
+
+dialog#expense-sheet::before { display:none; }

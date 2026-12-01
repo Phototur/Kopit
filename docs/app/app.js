@@ -365,7 +365,7 @@ function setFlowBusy(busy){
  else{for(const x of pageFlow.controls||[])x.el.disabled=x.disabled;for(const x of pageFlow.fields||[])x.el.readOnly=x.readOnly;}
 }
 const amountField=(value='')=>`<label for="amount">Сумма, ₽</label><input id="amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="32" placeholder="0" value="${value}" required autofocus>`;
-function income(){if(!ensureMember())return;open('Добавить доход',memberNote()+amountField(),()=>action('income',{amount:money($('#amount').value)}));$('#submit-modal').textContent='Добавить доход';}
+function income(){if(ensureMember()&&!pendingMonth())expenseSheet(true);}
 function dateTiles(id){
  const input=document.getElementById(id);if(!input)return;
  const shell=document.createElement('div');shell.className='date-picker';input.before(shell);
@@ -379,13 +379,13 @@ function dateTiles(id){
 const categoryPalette=[['sage','Шалфей','#e3efcf','#315a36'],['mint','Мятный','#d9f3e8','#23624e'],['teal','Бирюзовый','#d8eef0','#24616a'],['sky','Голубой','#dfedfc','#315f91'],['lavender','Лавандовый','#ebe5fa','#65508e'],['pink','Розовый','#f9e0e9','#913f61'],['peach','Персиковый','#fae5d8','#8d4f2f'],['sand','Песочный','#f5edcf','#756023'],['coral','Коралловый','#f9dfda','#934a40'],['slate','Серый','#e5eaf0','#4d6075']];
 const categoryColorKey=()=>`kopit-category-colors:${location.pathname}:${email}`;
 function categoryColors(){try{const values=JSON.parse(localStorage.getItem(categoryColorKey())||'{}');return values&&typeof values==='object'&&!Array.isArray(values)?values:{};}catch{return {};}}
-function categoryColor(c){const saved=categoryColors()[c?.id];return categoryPalette.find(p=>p[0]===saved)||categoryPalette[0];}
+function categoryColor(c){const saved=c?.color||categoryColors()[c?.id];return categoryPalette.find(p=>p[0]===saved)||categoryPalette[0];}
 function categoryColorStyle(c){const p=categoryColor(c);return `--category-bg:${p[2]};--category-ink:${p[3]}`;}
-function colorPicker(c){const chosen=categoryColor(c)[0];return `<fieldset class="category-color-picker"><legend>Цвет категории</legend><input type="hidden" id="category-color" value="${chosen}"><div class="color-options">${categoryPalette.map(([id,name,bg,ink])=>`<button type="button" data-category-color="${id}" aria-label="${name}" aria-pressed="${id===chosen}" style="--category-bg:${bg};--category-ink:${ink}"><span aria-hidden="true">${pictogram('check')}</span></button>`).join('')}</div><p class="muted">Цвет сохраняется в этом браузере на этом устройстве.</p></fieldset>`;}
+function colorPicker(c){const chosen=categoryColor(c)[0];return `<fieldset class="category-color-picker"><legend>Цвет категории</legend><input type="hidden" id="category-color" value="${chosen}"><div class="color-options">${categoryPalette.map(([id,name,bg,ink])=>`<button type="button" data-category-color="${id}" aria-label="${name}" aria-pressed="${id===chosen}" style="--category-bg:${bg};--category-ink:${ink}"><span aria-hidden="true">${pictogram('check')}</span></button>`).join('')}</div><p class="muted">Цвет категории синхронизируется между устройствами одного аккаунта.</p></fieldset>`;}
 function bindColorPicker(){document.querySelectorAll('[data-category-color]').forEach(b=>b.onclick=()=>{$('#category-color').value=b.dataset.categoryColor;document.querySelectorAll('[data-category-color]').forEach(other=>other.setAttribute('aria-pressed',String(other===b)));});}
 function categoryTiles(select){
  const strip=document.createElement('div');strip.className='category-strip';strip.setAttribute('aria-label','Выбор категории');select.after(strip);select.classList.add('native-choice');
- const draw=()=>{strip.replaceChildren();for(const option of select.options){if(!option.value)continue;const c=state.categories.find(c=>c.id===option.value);if(!c)continue;const b=document.createElement('button');b.type='button';b.className='category-tile';b.style.cssText=categoryColorStyle(c);b.setAttribute('aria-pressed',String(select.value===c.id));b.innerHTML=`<span class="category-circle">${pictogram(itemIcon(c))}<span class="category-selected" aria-hidden="true">${pictogram('check')}</span></span><span class="category-label">${esc(c.name)}</span>`;b.onclick=()=>{select.value=c.id;select.dispatchEvent(new Event('change',{bubbles:true}));};strip.append(b);}};select.addEventListener('change',draw);draw();
+ const draw=()=>{const scrollLeft=strip.scrollLeft;strip.replaceChildren();for(const option of select.options){if(!option.value)continue;const c=state.categories.find(c=>c.id===option.value);if(!c)continue;const b=document.createElement('button');b.type='button';b.className='category-tile';b.style.cssText=categoryColorStyle(c);b.setAttribute('aria-pressed',String(select.value===c.id));b.innerHTML=`<span class="category-circle">${pictogram(itemIcon(c))}<span class="category-selected" aria-hidden="true">${pictogram('check')}</span></span><span class="category-label">${esc(c.name)}</span>`;b.onclick=()=>{select.value=c.id;select.dispatchEvent(new Event('change',{bubbles:true}));};strip.append(b);}strip.scrollLeft=scrollLeft;};select.addEventListener('change',draw);draw();
 }
 function tagPicker(root,initial=[],categoryId=null){
  let selected=[...new Set(initial)],created=[];
@@ -421,10 +421,32 @@ function tagPicker(root,initial=[],categoryId=null){
  const draw=()=>{const pool=suggestions();const list=root.querySelector('.tag-choices');list.replaceChildren();for(const tag of pool){const b=document.createElement('button');b.type='button';b.className='tag';b.textContent=tag;b.setAttribute('aria-pressed',String(selected.includes(tag)));b.onclick=()=>{if(selected.includes(tag))selected=selected.filter(t=>t!==tag);else if(selected.length<10)selected.push(tag);else{root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}draw();};list.append(b);}root.querySelector('.tag-hint').textContent=selected.length?`Выбрано: ${selected.length} из 10`:'Теги сохранятся вместе с расходом и будут доступны снова.';drawEditor();};
  const input=root.querySelector('input');const add=()=>{const tag=input.value.trim();if(!tag)return;if(selected.length>=10&&!selected.includes(tag)){root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}created.push(tag);if(categoryId){preferences.hidden=preferences.hidden.filter(value=>value!==tag);if(!preferences.added.includes(tag))preferences.added.push(tag);savePreferences();}if(!selected.includes(tag))selected.push(tag);input.value='';draw();};root.querySelector('.tag-create button').onclick=add;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};draw();return ()=>[...selected];
 }
-function expenseSheet(){
+let expenseGesture;
+app.addEventListener('touchstart',event=>{
+ const touch=event.touches[0];
+ expenseGesture=null;
+ if(page!=='home'||event.touches.length!==1||touch.clientX<24||touch.clientX>Math.min(100,innerWidth*.28))return;
+ if(event.target.closest('button,input,select,a,[role="button"]')||document.querySelector('dialog[open]'))return;
+ expenseGesture={x:touch.clientX,y:touch.clientY};
+},{passive:true});
+app.addEventListener('touchmove',event=>{
+ if(!expenseGesture)return;
+ const touch=event.touches[0];
+ if(event.touches.length!==1||Math.abs(touch.clientY-expenseGesture.y)>30)expenseGesture=null;
+},{passive:true});
+app.addEventListener('touchcancel',()=>{expenseGesture=null;},{passive:true});
+app.addEventListener('touchend',event=>{
+ const start=expenseGesture;expenseGesture=null;
+ if(!start||page!=='home'||pendingMonth()||document.querySelector('dialog[open]'))return;
+ const touch=event.changedTouches[0],dx=touch.clientX-start.x,dy=Math.abs(touch.clientY-start.y);
+ if(dx>=72&&dy<30&&dx>dy*2.5)expense();
+},{passive:true});
+
+function expenseSheet(isIncome=false){
  if ($('#expense-sheet')) return;
  const sheet=document.createElement('dialog');
  sheet.id='expense-sheet';
+ sheet.dataset.entry=isIncome?'income':'expense';
  sheet.setAttribute('aria-labelledby','expense-step-title');
  const maxDate=serverDay||dateKey();
  sheet.innerHTML=`<form id="page-form" novalidate>
@@ -436,27 +458,23 @@ function expenseSheet(){
        <label for="amount">Сумма, ₽</label>
        <input id="amount" type="text" inputmode="none" autocomplete="off" maxlength="32" placeholder="0">
        <div class="expense-keypad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key=>`<button type="button" data-expense-key="${key}" aria-label="${key==='⌫'?'Удалить цифру':key}">${key}</button>`).join('')}</div>
+       ${isIncome?'':`<div class="expense-category-heading"><label for="category">Категория</label><button type="button" class="quiet" id="expense-add-category" aria-label="Новая категория">+</button></div><select id="category" required></select>
+       <div class="expense-date-inline"><label for="expense-date">Дата</label><input id="expense-date" type="date" min="${esc(state.month)}-01" max="${esc(maxDate)}" value="${esc(maxDate)}" required></div>`}
      </section>
      <section data-expense-step="1" hidden>
-       <label for="category">Категория</label><select id="category" required></select>
-       <button type="button" class="quiet" id="expense-add-category">+ Новая категория</button>
-       <label for="expense-date">Дата расхода</label>
-       <input id="expense-date" type="date" min="${esc(state.month)}-01" max="${esc(maxDate)}" value="${esc(maxDate)}" required>
-     </section>
-     <section data-expense-step="2" hidden>
        <p id="expense-summary" class="muted"></p><div id="expense-tags"></div>
      </section>
    </div>
    <p id="flow-error" role="alert"></p>
-   <div class="form-actions"><button type="button" id="expense-back" hidden>← Назад</button><button type="submit" id="flow-submit" class="primary">Далее →</button></div>
+   <div class="form-actions"><button type="button" id="expense-back" hidden>← Назад</button><button type="button" id="expense-next" hidden>Далее →</button><button type="submit" id="flow-submit" class="primary"></button></div>
  </form>`;
  const trigger=document.activeElement;
  document.body.append(sheet);
  const form=$('form',sheet), amount=$('#amount',sheet), category=$('#category',sheet);
  const date=$('#expense-date',sheet), submit=$('#flow-submit',sheet), back=$('#expense-back',sheet);
- const error=$('#flow-error',sheet), title=$('#expense-step-title',sheet);
+ const error=$('#flow-error',sheet), title=$('#expense-step-title',sheet), nextButton=$('#expense-next',sheet);
  const panels=[...sheet.querySelectorAll('[data-expense-step]')];
- let step=0,busy=false,readTags=()=>[];
+ let step=0,busy=false,readTags=()=>[],tagCategory=null;
  const showStep=(next,animate=true)=>{
    const previous=panels[step], direction=next>step?1:-1;
    sheet.querySelector('.expense-page-leaving')?.remove();
@@ -471,9 +489,10 @@ function expenseSheet(){
    }
    step=next;panels.forEach((panel,i)=>{panel.hidden=i!==step;});
    if(motion)panels[step].animate([{transform:`translateX(${direction*100}%)`},{transform:'translateX(0)'}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)'});
-   title.textContent=['Сколько потратили?','На что потратили?','Добавить теги'][step];
-   $('#expense-step-count',sheet).textContent=`Расход · ${step+1} из 3`;
-   back.hidden=step===0;submit.textContent=step===2?'Сохранить расход':'Далее →';
+   title.textContent=isIncome?'Записать доход':step===0?'Записать расход':'Добавить теги';
+   $('#expense-step-count',sheet).textContent=isIncome?'':`Расход · ${step+1} из 2`;
+   back.hidden=step===0;nextButton.hidden=isIncome||step!==0;
+   submit.textContent=isIncome?'Записать доход':'Записать расход';
    error.textContent='';title.focus({preventScroll:true});
  };
  function loadCategories(selected){
@@ -481,9 +500,11 @@ function expenseSheet(){
    if(selected)category.value=selected;
    category.dispatchEvent(new Event('change'));
  }
- loadCategories();categoryTiles(category);dateTiles('expense-date');
+ if(!isIncome){
+ loadCategories();categoryTiles(category);
  $('#expense-add-category',sheet).onclick=()=>categoryForm(null,id=>{if(sheet.open)loadCategories(id);});
- category.addEventListener('change',()=>{readTags=()=>[];$('#expense-tags',sheet).replaceChildren();});
+ category.addEventListener('change',()=>{if(category.value===tagCategory)return;readTags=()=>[];$('#expense-tags',sheet).replaceChildren();});
+ }
  sheet.querySelectorAll('[data-expense-key]').forEach(button=>button.onclick=()=>{
    const key=button.dataset.expenseKey,value=amount.value;
    if(key==='⌫')amount.value=value.slice(0,-1);
@@ -495,31 +516,39 @@ function expenseSheet(){
  $('#expense-close',sheet).onclick=()=>{if(!busy)sheet.close();};
  sheet.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
  sheet.addEventListener('close',()=>{sheet.remove();if(trigger?.isConnected)trigger.focus();});
+ function readEntry(){
+   const value=money(amount.value);
+   if(value<=0)throw Error('Введите сумму больше нуля.');
+   if(isIncome)return {amount:value};
+   if(!category.value)throw Error('Выберите или добавьте категорию.');
+   if(!date.validity.valid)throw Error('Выберите дату текущего месяца.');
+   return {amount:value,category:category.value,date:date.value,tags:step===1?readTags():[]};
+ }
+ nextButton.onclick=()=>{
+   try{
+     const entry=readEntry(),tags=$('#expense-tags',sheet);
+     if(!tags.hasChildNodes())readTags=tagPicker(tags,[],entry.category);
+     tagCategory=entry.category;
+     $('#expense-summary',sheet).textContent=`${rub(entry.amount)} · ${category.selectedOptions[0].textContent}`;
+     showStep(1);
+   }catch(err){error.textContent=err.message;}
+ };
  form.onsubmit=async event=>{
    event.preventDefault();
    if(busy)return;
    try{
-     const value=money(amount.value);
-     if(value<=0)throw Error('Введите сумму больше нуля.');
-     if(step===0){showStep(1);return;}
-     if(!category.value)throw Error('Выберите или добавьте категорию.');
-     if(!date.validity.valid)throw Error('Выберите дату текущего месяца.');
-     if(step===1){
-       const tags=$('#expense-tags',sheet);
-       if(!tags.hasChildNodes())readTags=tagPicker(tags,[],category.value);
-       $('#expense-summary',sheet).textContent=`${rub(value)} · ${category.selectedOptions[0].textContent}`;
-       showStep(2);return;
-     }
+     const entry=readEntry();
      busy=true;
      const buttons=[...form.querySelectorAll('button:not(:disabled)')];
      buttons.forEach(button=>button.disabled=true);
+     const idleLabel=submit.textContent;
      submit.textContent='Сохраняем…';
      try{
-       await action('expense',{amount:value,category:category.value,date:date.value,tags:readTags()});
-       sheet.close();toast('Расход записан');
+       await action(isIncome?'income':'expense',entry);
+       sheet.close();toast(isIncome?'Доход записан':'Расход записан');
      }finally{
        busy=false;buttons.forEach(button=>button.disabled=false);
-       submit.textContent='Сохранить расход';
+       submit.textContent=idleLabel;
      }
    }catch(err){error.textContent=err.message;}
  };
@@ -527,13 +556,13 @@ function expenseSheet(){
 }
 function expense(details=false,draft={}){
  if(!ensureMember())return;
- if(!details){expenseSheet();return;}
+ if(!details){if(!pendingMonth())expenseSheet();return;}
  if(!state.categories.some(c=>!c.archived)){categoryForm(null,id=>expense(details,{...draft,category:id}));return;}
  openPage('expense',details?'Заменить часть начальных расходов':'Записать расход',memberNote()+amountField(draft.amount||'')+`${details?`<p class="note">Запись заменит часть начальной суммы ${rub(state.opening?.month===state.month?state.opening.spent:0)} без повторного списания.</p>`:''}<label for="category">Категория</label><select id="category">${state.categories.filter(c=>!c.archived).map(c=>`<option value="${c.id}" ${draft.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button type="button" class="quiet" id="expense-add-category">+ Новая категория</button><label for="expense-date">Дата расхода</label><input id="expense-date" type="date" min="${state.month}-01" max="${dateKey()}" value="${esc(draft.date||dateKey())}" required><p class="muted">Доступны даты текущего месяца.</p><div id="expense-tags"></div>`,()=>{const entry={amount:money($('#amount').value),category:$('#category').value,tags:readTags()};return details?action('opening_details',{entries:[entry],date:$('#expense-date').value}):action('expense',{...entry,date:$('#expense-date').value});});
  const readTags=tagPicker($('#expense-tags'),Array.isArray(draft.tags)?draft.tags:[]);dateTiles('expense-date');categoryTiles($('#category'));
  $('#expense-add-category').onclick=()=>{const captured={amount:$('#amount').value,date:$('#expense-date').value,tags:readTags()},origin=pageFlow.origin;categoryForm(null,id=>{pageFlow=null;page=origin;expense(details,{...captured,category:id});});};
 }
-function categoryForm(c,after){let saved=false;open(c?'Изменить категорию':'Новая категория',`<label for="name">Название</label><input id="name" maxlength="60" value="${esc(c?.name||'')}" required>${iconPicker(c)}${colorPicker(c)}<details ${c?.limit!=null?'open':''}><summary>Лимит — необязательно</summary><label for="limit">Месячный лимит, ₽</label><input id="limit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="32" value="${c?.limit!=null?c.limit/100:''}" placeholder="Без лимита"></details>`,async()=>{const name=$('#name').value.trim(),color=$('#category-color').value;if(state.categories.some(item=>item.id!==c?.id&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('Категория с таким названием уже есть.');await action('category',{id:c?.id,name,icon:$('#icon-choice').value,limit:$('#limit').value===''?null:money($('#limit').value)});const id=c?.id||state.categories.at(-1).id;try{const colors=categoryColors();colors[id]=color;localStorage.setItem(categoryColorKey(),JSON.stringify(colors));}catch{toast('Цвет не удалось сохранить в браузере.');}saved=true;render();});bindColorPicker();if(after)modal.addEventListener('close',()=>{if(saved)after(state.categories.at(-1).id);},{once:true});}
+function categoryForm(c,after){let saved=false;open(c?'Изменить категорию':'Новая категория',`<label for="name">Название</label><input id="name" maxlength="60" value="${esc(c?.name||'')}" required>${iconPicker(c)}${colorPicker(c)}<details ${c?.limit!=null?'open':''}><summary>Лимит — необязательно</summary><label for="limit">Месячный лимит, ₽</label><input id="limit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="32" value="${c?.limit!=null?c.limit/100:''}" placeholder="Без лимита"></details>`,async()=>{const name=$('#name').value.trim(),color=$('#category-color').value;if(state.categories.some(item=>item.id!==c?.id&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('Категория с таким названием уже есть.');await action('category',{id:c?.id,name,icon:$('#icon-choice').value,color,limit:$('#limit').value===''?null:money($('#limit').value)});const id=c?.id||state.categories.at(-1).id;try{const colors=categoryColors();colors[id]=color;localStorage.setItem(categoryColorKey(),JSON.stringify(colors));}catch{toast('Цвет не удалось сохранить в браузере.');}saved=true;render();});bindColorPicker();if(after)modal.addEventListener('close',()=>{if(saved)after(state.categories.at(-1).id);},{once:true});}
 function goalForm(g){
  open(g?'Изменить цель':'Новая цель',ownerField(g)+`<label for="name">Название</label><input id="name" maxlength="60" value="${esc(g?.name||'')}" required><label for="target">Нужно накопить, ₽</label><input id="target" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="32" value="${g?g.target/100:''}" required><label for="saved">Уже накоплено, ₽</label><input id="saved" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="32" value="${g?g.saved/100:0}" ${g&&!supported('goal_balance')?'readonly':''}><p class="muted">${g?'Изменение фактической суммы не списывает бюджет. Подтвердите его ниже; разница сохранится в журнале.':'Укажите отдельные накопления, которые уже есть. Они не списываются из месячного бюджета.'}</p>${supported("goal_metadata")?`<button type="button" id="add-goal-deadline" class="quiet" ${g?.deadline?'hidden':''}>Добавить срок</button><div id="goal-deadline-wrap" ${g?.deadline?'':'hidden'}><label for="goal-deadline">Накопить к</label><input id="goal-deadline" type="date" value="${esc(g?.deadline||'')}"><button type="button" id="clear-goal-deadline" class="quiet">Убрать срок</button></div>`:""}${g&&supported("goal_balance")?'<label><input id="confirm-goal-balance" type="checkbox"> Подтверждаю изменение фактических накоплений. Оно изменяет общий капитал и будет записано в журнал.</label>':""}<div id="goal-preview" class="goal-preview" aria-live="polite"></div>`,()=>{const q={id:g?.id,name:$('#name').value,icon:itemIcon(g),target:money($('#target').value)};if($('#goal-owner'))q.owner_id=$('#goal-owner').value||null;if(supported('goal_metadata'))q.deadline=$('#goal-deadline').value||null;if(g&&money($('#saved').value)!==g.saved){if(!$('#confirm-goal-balance')?.checked)throw Error('Подтвердите корректировку фактических накоплений.');return action('goal_update',{...q,saved:money($('#saved').value),confirmed:true});}if(!g)q.saved=money($('#saved').value);return action('goal',q);});
  $('#submit-modal').textContent=g?'Сохранить изменения':'Создать цель';if($('#add-goal-deadline'))$('#add-goal-deadline').onclick=()=>{$('#goal-deadline-wrap').hidden=false;$('#add-goal-deadline').hidden=true;$('#goal-deadline').focus();};if($('#clear-goal-deadline'))$('#clear-goal-deadline').onclick=()=>{$('#goal-deadline').value='';$('#goal-deadline-wrap').hidden=true;$('#add-goal-deadline').hidden=false;$('#add-goal-deadline').focus();};
