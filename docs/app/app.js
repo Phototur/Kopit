@@ -63,6 +63,7 @@ function auth(){
 function progress(value,total){return `<div class="progress"><progress max="${Math.max(1,total)}" value="${Math.max(0,Math.min(value,total))}" aria-label="Накоплено ${esc(rub(value))} из ${esc(rub(total))}"></progress></div>`;}
 const monthSpent=()=>((state.opening?.month===state.month?state.opening.spent:0)||0)+state.transactions.filter(t=>t.kind==='expense'&&t.date.startsWith(state.month)).reduce((a,t)=>a+t.amount,0);
 const iconPaths={
+ trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
  check:'<path d="m5 12 4 4 10-10"/>',
  home:'<path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-8h6v8"/>',
  categories:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7m-3.5-3.5v7"/>',
@@ -302,7 +303,7 @@ function transactionHistory(full=false){
     $('#history-reserve-sum').textContent=`Отдельно в резерв: ${rub(reserveTotal)}. В сумму по целям не входит.`;
 
     const ordered=list.slice().sort((a,b)=>b.date.localeCompare(a.date)),shown=full?ordered:ordered.slice(0,10);
-    $('#history-list').innerHTML=transactions(shown);$('#history-more').hidden=full||ordered.length<=10;if(supported('history_edit')){const rows=[...$('#history-list').querySelectorAll('.row')];rows.forEach((row,i)=>{const t=shown[i];if(!['income','expense'].includes(t.kind))return;const b=document.createElement('button');b.className='quiet icon-button';b.innerHTML=pictogram('edit');b.setAttribute('aria-label','Изменить '+(t.kind==='income'?'доход':'расход')+' '+rub(t.amount));b.onclick=()=>editTransaction(t);row.append(b);});const deleted=(state.transaction_audit||[]).filter(e=>e.kind==='transaction_delete'&&!e.restored&&e.transaction.date.startsWith(selectedHistoryMonth)).at(-1);if(deleted){const b=document.createElement('button');b.textContent='Отменить последнее удаление';b.onclick=async()=>{try{await action('transaction_restore',{audit_id:deleted.id});}catch(e){toast(e.message);}};$('#history-list').prepend(b);}}
+    $('#history-list').innerHTML=transactions(shown);$('#history-more').hidden=full||ordered.length<=10;if(supported('history_edit')){const rows=[...$('#history-list').querySelectorAll('.row')];rows.forEach((row,i)=>{const t=shown[i];if(!['income','expense'].includes(t.kind))return;const b=document.createElement('button');b.className='quiet icon-button';b.innerHTML=pictogram('edit');b.setAttribute('aria-label','Изменить '+(t.kind==='income'?'доход':'расход')+' '+rub(t.amount));b.onclick=()=>editTransaction(t);const controls=document.createElement('div');controls.className='history-row-actions';b.id='edit-'+t.id;controls.append(b);if(t.kind==='expense'){const remove=document.createElement('button');remove.id='delete-'+t.id;remove.className='quiet icon-button';remove.innerHTML=pictogram('trash');remove.setAttribute('aria-label','Удалить расход '+rub(t.amount));remove.onclick=()=>confirmDeleteTransaction(t);controls.append(remove);}row.append(controls);});const deleted=(state.transaction_audit||[]).filter(e=>e.kind==='transaction_delete'&&!e.restored&&e.transaction.date.startsWith(selectedHistoryMonth)).at(-1);if(deleted){const b=document.createElement('button');b.textContent='Отменить последнее удаление';b.onclick=async()=>{try{await action('transaction_restore',{audit_id:deleted.id});}catch(e){toast(e.message);}};$('#history-list').prepend(b);}}
     $('#history-description').textContent=!full&&ordered.length>10?'Последние 10 операций':filters.find(f=>f[0]===kind)[2];
     $('#history-total').textContent=kind?rub(list.reduce((a,t)=>a+t.amount,0)):`${list.length} ${{one:'операция',few:'операции',many:'операций',other:'операции'}[new Intl.PluralRules('ru-RU').select(list.length)]}`;
     app.querySelectorAll('[data-history-kind]').forEach((b,i)=>{const active=b.dataset.historyKind===kind;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active)$('#history-list').setAttribute('aria-labelledby',`history-tab-${i}`);});
@@ -473,17 +474,16 @@ function expenseSheet(isIncome=false){
  sheet.setAttribute('aria-labelledby','expense-step-title');
  const maxDate=serverDay||dateKey();
  sheet.innerHTML=`<form id="page-form" novalidate>
-   <div class="expense-sheet-header"><small id="expense-step-count"></small><button id="expense-close" type="button" class="quiet" aria-label="Закрыть">✕</button></div>
-   <h1 id="expense-step-title" tabindex="-1" autofocus></h1>
-   ${memberNote()}
+   <div class="expense-sheet-header"><h1 id="expense-step-title" tabindex="-1" autofocus></h1><small id="expense-step-count" class="sr-only"></small><button id="expense-close" type="button" class="quiet" aria-label="Закрыть">✕</button></div>
    <div class="expense-step-window">
      <section data-expense-step="0">
        ${isIncome?'':`<div class="expense-date-top"><label class="sr-only" for="expense-date">Дата расхода</label><input id="expense-date" type="date" min="${esc(state.month)}-01" max="${esc(maxDate)}" value="${esc(maxDate)}" required></div>`}
-       <label for="amount">Сумма, ₽</label>
+       <label class="sr-only" for="amount">Сумма, ₽</label>
        <input id="amount" type="text" inputmode="none" autocomplete="off" maxlength="32" placeholder="0">
-       <div class="expense-keypad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key=>`<button type="button" data-expense-key="${key}" aria-label="${key==='⌫'?'Удалить цифру':key}">${key}</button>`).join('')}</div>
+
        ${isIncome?'':`<div class="expense-category-heading"><label for="category">Категория</label><button type="button" class="quiet" id="expense-add-category" aria-label="Новая категория">+</button></div><select id="category" required></select>
 `}
+       <div class="expense-keypad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key=>`<button type="button" data-expense-key="${key}" aria-label="${key==='⌫'?'Удалить цифру':key}">${key}</button>`).join('')}</div>
      </section>
      <section data-expense-step="1" hidden>
        <p id="expense-summary" class="muted"></p><div id="expense-tags"></div>
@@ -500,19 +500,15 @@ function expenseSheet(isIncome=false){
  const panels=[...sheet.querySelectorAll('[data-expense-step]')];
  let step=0,busy=false,readTags=()=>[],tagCategory=null;
  const showStep=(next,animate=true)=>{
-   const previous=panels[step], direction=next>step?1:-1;
-   sheet.querySelector('.expense-page-leaving')?.remove();
+   const direction=next>step?1:-1;
    const motion=animate&&next!==step&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
-   if(motion){
-     const copy=previous.cloneNode(true);
-     copy.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
-     copy.inert=true;copy.setAttribute('aria-hidden','true');copy.classList.add('expense-page-leaving');
-     previous.parentElement.append(copy);
-     const exit=copy.animate([{transform:'translateX(0)'},{transform:`translateX(${-direction*100}%)`}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)'});
-     exit.onfinish=()=>copy.remove();
-   }
+   panels.forEach(panel=>panel.getAnimations().forEach(animation=>animation.cancel()));
    step=next;panels.forEach((panel,i)=>{panel.hidden=i!==step;});
-   if(motion)panels[step].animate([{transform:`translateX(${direction*100}%)`},{transform:'translateX(0)'}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)'});
+   // One visible panel: no cloned inputs or overlapping text during navigation.
+   if(motion)panels[step].animate([
+     {transform:`translateX(${direction*16}px)`,opacity:0},
+     {transform:'translateX(0)',opacity:1}
+   ],{duration:180,easing:'cubic-bezier(.23,1,.32,1)'});
    title.textContent=isIncome?'Записать доход':step===0?'Записать расход':'Добавить теги';
    $('#expense-step-count',sheet).textContent=isIncome?'':`Расход · ${step+1} из 2`;
    back.hidden=step===0;nextButton.hidden=isIncome||step!==0;
@@ -765,12 +761,20 @@ if(window.visualViewport){for(const event of ['resize','scroll'])window.visualVi
 window.addEventListener('resize',()=>requestAnimationFrame(fitVisibleViewport));document.addEventListener('focusin',()=>requestAnimationFrame(fitVisibleViewport));document.addEventListener('focusout',()=>requestAnimationFrame(fitVisibleViewport));modal.addEventListener('close',()=>{modal.style.top='';document.body.classList.remove('keyboard-open');});fitVisibleViewport();
 load();
 
+function confirmDeleteTransaction(t){
+ if(!t.date.startsWith(state.month)||pendingMonth()){toast('Закрытые месяцы доступны только для просмотра.');return;}
+ open(t.kind==='expense'?'Удалить расход?':'Удалить доход?',
+   `<p><strong>${esc(rub(t.amount))}</strong> · ${esc(t.category_name||'Доход')}</p><p>${esc(new Date(t.date+'T12:00:00').toLocaleDateString('ru-RU'))}</p><p>Запись будет удалена, а остатки пересчитаны. Удаление можно отменить в истории до завершения месяца.</p>`,
+   ()=>action('transaction_delete',{id:t.id}));
+ $('#submit-modal').textContent='Удалить';
+ $('#cancel').focus({preventScroll:true});
+}
 function editTransaction(t){
  if(!t.date.startsWith(state.month)||pendingMonth()){open('Запись истории','<p>Закрытые месяцы доступны только для просмотра.</p>',async()=>{});return;}
  if(t.kind==='income'&&!t.funding){open('Доход до обновления','<p>Для исправления этого дохода нужна отдельная сверка его распределения. Накопления остаются сохранными.</p>',async()=>{});return;}
  open('Изменить '+(t.kind==='income'?'доход':'расход'),amountField(t.amount/100)+`<label for="edit-date">Дата</label><input id="edit-date" type="date" min="${state.month}-01" max="${serverDay||dateKey()}" value="${t.date}" required>${t.kind==='expense'?`<label for="edit-category">Категория</label><select id="edit-category">${state.categories.filter(c=>!c.archived||c.id===t.category).map(c=>`<option value="${esc(c.id)}" ${c.id===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select><div id="edit-tags"></div>`:''}<button type="button" id="delete-transaction" class="quiet">Удалить запись</button><p class="muted">Удаление можно отменить в истории до завершения месяца.</p>`,()=>action('transaction_edit',{id:t.id,amount:money($('#amount').value),date:$('#edit-date').value,...(t.kind==='expense'?{category:$('#edit-category').value,tags:readEditTags()}: {})}));
  dateTiles('edit-date');let readEditTags=()=>[];if(t.kind==='expense'){categoryTiles($('#edit-category'));readEditTags=tagPicker($('#edit-tags'),t.tags||[]);}
- $('#delete-transaction').onclick=async()=>{const b=$('#delete-transaction');b.disabled=true;$('#submit-modal').disabled=true;try{await action('transaction_delete',{id:t.id});modal.close();toast('Запись удалена. Отмена доступна в истории.');}catch(e){$('#modal-error').textContent=e.message;b.disabled=false;$('#submit-modal').disabled=false;}};
+ $('#delete-transaction').onclick=()=>confirmDeleteTransaction(t);
 }
 function monthClosing(){
  if(!pendingMonth()){goPage('home');return;}
