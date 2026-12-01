@@ -11,7 +11,7 @@ const money = n => {
   return Math.round(v*100);
 };
 // Keep zero as a value until editing; typing starts from an empty amount.
-const editableMoneyField=el=>el instanceof HTMLInputElement&&el.inputMode==='decimal'&&!el.readOnly&&!el.disabled;
+const editableMoneyField=el=>el instanceof HTMLInputElement&&(el.inputMode==='decimal'||el.matches('#expense-sheet #amount'))&&!el.readOnly&&!el.disabled;
 function restoreUntouchedZero(el){if(el?.dataset?.emptyZero==='true'&&el.value===''){el.value='0';delete el.dataset.emptyZero;el.dispatchEvent(new Event('input',{bubbles:true}));}}
 document.addEventListener('focusin',e=>{const el=e.target;if(!editableMoneyField(el))return;if(!el.placeholder)el.placeholder='0';if(/^0(?:[.,]0{1,2})?$/.test(el.value)){el.dataset.emptyZero='true';el.value='';}},true);
 document.addEventListener('focusout',e=>restoreUntouchedZero(e.target),true);
@@ -387,14 +387,147 @@ function categoryTiles(select){
  const strip=document.createElement('div');strip.className='category-strip';strip.setAttribute('aria-label','Выбор категории');select.after(strip);select.classList.add('native-choice');
  const draw=()=>{strip.replaceChildren();for(const option of select.options){if(!option.value)continue;const c=state.categories.find(c=>c.id===option.value);if(!c)continue;const b=document.createElement('button');b.type='button';b.className='category-tile';b.style.cssText=categoryColorStyle(c);b.setAttribute('aria-pressed',String(select.value===c.id));b.innerHTML=`<span class="category-circle">${pictogram(itemIcon(c))}<span class="category-selected" aria-hidden="true">${pictogram('check')}</span></span><span class="category-label">${esc(c.name)}</span>`;b.onclick=()=>{select.value=c.id;select.dispatchEvent(new Event('change',{bubbles:true}));};strip.append(b);}};select.addEventListener('change',draw);draw();
 }
-function tagPicker(root,initial=[]){
+function tagPicker(root,initial=[],categoryId=null){
  let selected=[...new Set(initial)],created=[];
  root.innerHTML='<p class="field-title">Теги <span class="muted">· необязательно</span></p><div class="tag-choices"></div><div class="tag-create"><input type="text" maxlength="60" placeholder="Новый тег" aria-label="Название нового тега"><button type="button">+ Добавить</button></div><p class="muted tag-hint" role="status"></p>';
- const draw=()=>{const pool=[...new Set([...state.categories.flatMap(c=>c.tags||[]),...created,...selected])];const list=root.querySelector('.tag-choices');list.replaceChildren();for(const tag of pool){const b=document.createElement('button');b.type='button';b.className='tag';b.textContent=tag;b.setAttribute('aria-pressed',String(selected.includes(tag)));b.onclick=()=>{if(selected.includes(tag))selected=selected.filter(t=>t!==tag);else if(selected.length<10)selected.push(tag);else{root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}draw();};list.append(b);}root.querySelector('.tag-hint').textContent=selected.length?`Выбрано: ${selected.length} из 10`:'Теги сохранятся вместе с расходом и будут доступны снова.';};
- const input=root.querySelector('input');const add=()=>{const tag=input.value.trim();if(!tag)return;if(selected.length>=10&&!selected.includes(tag)){root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}created.push(tag);if(!selected.includes(tag))selected.push(tag);input.value='';draw();};root.querySelector('.tag-create button').onclick=add;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};draw();return ()=>[...selected];
+ const key=`kopit-expense-tags:${location.pathname}:${email}`;
+ let preferences={added:[],hidden:[]};
+ if(categoryId){try{const saved=JSON.parse(localStorage.getItem(key));if(Array.isArray(saved?.added)&&Array.isArray(saved?.hidden))preferences=saved;}catch{}}
+ const savePreferences=()=>{try{localStorage.setItem(key,JSON.stringify(preferences));}catch{toast('Настройки тегов не удалось сохранить на этом устройстве.');}};
+ const frequency=new Map();
+ if(categoryId)for(const transaction of state.transactions){
+   if(transaction.kind!=='expense'||transaction.category!==categoryId)continue;
+   for(const tag of new Set(transaction.tags||[]))frequency.set(tag,(frequency.get(tag)||0)+1);
+ }
+ const suggestions=()=>[...new Set([...state.categories.flatMap(c=>c.tags||[]),...preferences.added,...created,...selected])]
+   .filter(tag=>!preferences.hidden.includes(tag))
+   .sort((a,b)=>(frequency.get(b)||0)-(frequency.get(a)||0));
+ if(categoryId)root.insertAdjacentHTML('beforeend','<details class="expense-tag-editor"><summary>Управлять тегами</summary><p class="muted">Удалённые теги останутся в истории.</p><div class="expense-tag-list"></div></details>');
+ const drawEditor=()=>{
+   const list=root.querySelector('.expense-tag-list');if(!list)return;
+   list.replaceChildren();
+   for(const tag of suggestions()){
+     const row=document.createElement('div');row.className='row';
+     const label=document.createElement('span');label.textContent=tag;
+     const remove=document.createElement('button');remove.type='button';remove.textContent='Удалить';
+     remove.setAttribute('aria-label',`Удалить тег ${tag}`);
+     remove.onclick=()=>{
+       preferences.hidden.push(tag);preferences.added=preferences.added.filter(value=>value!==tag);
+       selected=selected.filter(value=>value!==tag);savePreferences();draw();
+     };
+     row.append(label,remove);list.append(row);
+   }
+ };
+ const draw=()=>{const pool=suggestions();const list=root.querySelector('.tag-choices');list.replaceChildren();for(const tag of pool){const b=document.createElement('button');b.type='button';b.className='tag';b.textContent=tag;b.setAttribute('aria-pressed',String(selected.includes(tag)));b.onclick=()=>{if(selected.includes(tag))selected=selected.filter(t=>t!==tag);else if(selected.length<10)selected.push(tag);else{root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}draw();};list.append(b);}root.querySelector('.tag-hint').textContent=selected.length?`Выбрано: ${selected.length} из 10`:'Теги сохранятся вместе с расходом и будут доступны снова.';drawEditor();};
+ const input=root.querySelector('input');const add=()=>{const tag=input.value.trim();if(!tag)return;if(selected.length>=10&&!selected.includes(tag)){root.querySelector('.tag-hint').textContent='Можно выбрать до 10 тегов.';return;}created.push(tag);if(categoryId){preferences.hidden=preferences.hidden.filter(value=>value!==tag);if(!preferences.added.includes(tag))preferences.added.push(tag);savePreferences();}if(!selected.includes(tag))selected.push(tag);input.value='';draw();};root.querySelector('.tag-create button').onclick=add;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};draw();return ()=>[...selected];
+}
+function expenseSheet(){
+ if ($('#expense-sheet')) return;
+ const sheet=document.createElement('dialog');
+ sheet.id='expense-sheet';
+ sheet.setAttribute('aria-labelledby','expense-step-title');
+ const maxDate=serverDay||dateKey();
+ sheet.innerHTML=`<form id="page-form" novalidate>
+   <div class="expense-sheet-header"><small id="expense-step-count"></small><button id="expense-close" type="button" class="quiet" aria-label="Закрыть">✕</button></div>
+   <h1 id="expense-step-title" tabindex="-1" autofocus></h1>
+   ${memberNote()}
+   <div class="expense-step-window">
+     <section data-expense-step="0">
+       <label for="amount">Сумма, ₽</label>
+       <input id="amount" type="text" inputmode="none" autocomplete="off" maxlength="32" placeholder="0">
+       <div class="expense-keypad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key=>`<button type="button" data-expense-key="${key}" aria-label="${key==='⌫'?'Удалить цифру':key}">${key}</button>`).join('')}</div>
+     </section>
+     <section data-expense-step="1" hidden>
+       <label for="category">Категория</label><select id="category" required></select>
+       <button type="button" class="quiet" id="expense-add-category">+ Новая категория</button>
+       <label for="expense-date">Дата расхода</label>
+       <input id="expense-date" type="date" min="${esc(state.month)}-01" max="${esc(maxDate)}" value="${esc(maxDate)}" required>
+     </section>
+     <section data-expense-step="2" hidden>
+       <p id="expense-summary" class="muted"></p><div id="expense-tags"></div>
+     </section>
+   </div>
+   <p id="flow-error" role="alert"></p>
+   <div class="form-actions"><button type="button" id="expense-back" hidden>← Назад</button><button type="submit" id="flow-submit" class="primary">Далее →</button></div>
+ </form>`;
+ const trigger=document.activeElement;
+ document.body.append(sheet);
+ const form=$('form',sheet), amount=$('#amount',sheet), category=$('#category',sheet);
+ const date=$('#expense-date',sheet), submit=$('#flow-submit',sheet), back=$('#expense-back',sheet);
+ const error=$('#flow-error',sheet), title=$('#expense-step-title',sheet);
+ const panels=[...sheet.querySelectorAll('[data-expense-step]')];
+ let step=0,busy=false,readTags=()=>[];
+ const showStep=(next,animate=true)=>{
+   const previous=panels[step], direction=next>step?1:-1;
+   sheet.querySelector('.expense-page-leaving')?.remove();
+   const motion=animate&&next!==step&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+   if(motion){
+     const copy=previous.cloneNode(true);
+     copy.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+     copy.inert=true;copy.setAttribute('aria-hidden','true');copy.classList.add('expense-page-leaving');
+     previous.parentElement.append(copy);
+     const exit=copy.animate([{transform:'translateX(0)'},{transform:`translateX(${-direction*100}%)`}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)'});
+     exit.onfinish=()=>copy.remove();
+   }
+   step=next;panels.forEach((panel,i)=>{panel.hidden=i!==step;});
+   if(motion)panels[step].animate([{transform:`translateX(${direction*100}%)`},{transform:'translateX(0)'}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)'});
+   title.textContent=['Сколько потратили?','На что потратили?','Добавить теги'][step];
+   $('#expense-step-count',sheet).textContent=`Расход · ${step+1} из 3`;
+   back.hidden=step===0;submit.textContent=step===2?'Сохранить расход':'Далее →';
+   error.textContent='';title.focus({preventScroll:true});
+ };
+ function loadCategories(selected){
+   category.replaceChildren(...state.categories.filter(c=>!c.archived).map(c=>new Option(c.name,c.id)));
+   if(selected)category.value=selected;
+   category.dispatchEvent(new Event('change'));
+ }
+ loadCategories();categoryTiles(category);dateTiles('expense-date');
+ $('#expense-add-category',sheet).onclick=()=>categoryForm(null,id=>{if(sheet.open)loadCategories(id);});
+ category.addEventListener('change',()=>{readTags=()=>[];$('#expense-tags',sheet).replaceChildren();});
+ sheet.querySelectorAll('[data-expense-key]').forEach(button=>button.onclick=()=>{
+   const key=button.dataset.expenseKey,value=amount.value;
+   if(key==='⌫')amount.value=value.slice(0,-1);
+   else if(key===','){if(!/[.,]/.test(value))amount.value=(value||'0')+',';}
+   else if(value.length<12&&!/[.,]\d{2}$/.test(value))amount.value=value==='0'?key:value+key;
+   error.textContent='';
+ });
+ back.onclick=()=>showStep(step-1);
+ $('#expense-close',sheet).onclick=()=>{if(!busy)sheet.close();};
+ sheet.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+ sheet.addEventListener('close',()=>{sheet.remove();if(trigger?.isConnected)trigger.focus();});
+ form.onsubmit=async event=>{
+   event.preventDefault();
+   if(busy)return;
+   try{
+     const value=money(amount.value);
+     if(value<=0)throw Error('Введите сумму больше нуля.');
+     if(step===0){showStep(1);return;}
+     if(!category.value)throw Error('Выберите или добавьте категорию.');
+     if(!date.validity.valid)throw Error('Выберите дату текущего месяца.');
+     if(step===1){
+       const tags=$('#expense-tags',sheet);
+       if(!tags.hasChildNodes())readTags=tagPicker(tags,[],category.value);
+       $('#expense-summary',sheet).textContent=`${rub(value)} · ${category.selectedOptions[0].textContent}`;
+       showStep(2);return;
+     }
+     busy=true;
+     const buttons=[...form.querySelectorAll('button:not(:disabled)')];
+     buttons.forEach(button=>button.disabled=true);
+     submit.textContent='Сохраняем…';
+     try{
+       await action('expense',{amount:value,category:category.value,date:date.value,tags:readTags()});
+       sheet.close();toast('Расход записан');
+     }finally{
+       busy=false;buttons.forEach(button=>button.disabled=false);
+       submit.textContent='Сохранить расход';
+     }
+   }catch(err){error.textContent=err.message;}
+ };
+ sheet.showModal();showStep(0,false);
 }
 function expense(details=false,draft={}){
  if(!ensureMember())return;
+ if(!details){expenseSheet();return;}
  if(!state.categories.some(c=>!c.archived)){categoryForm(null,id=>expense(details,{...draft,category:id}));return;}
  openPage('expense',details?'Заменить часть начальных расходов':'Записать расход',memberNote()+amountField(draft.amount||'')+`${details?`<p class="note">Запись заменит часть начальной суммы ${rub(state.opening?.month===state.month?state.opening.spent:0)} без повторного списания.</p>`:''}<label for="category">Категория</label><select id="category">${state.categories.filter(c=>!c.archived).map(c=>`<option value="${c.id}" ${draft.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button type="button" class="quiet" id="expense-add-category">+ Новая категория</button><label for="expense-date">Дата расхода</label><input id="expense-date" type="date" min="${state.month}-01" max="${dateKey()}" value="${esc(draft.date||dateKey())}" required><p class="muted">Доступны даты текущего месяца.</p><div id="expense-tags"></div>`,()=>{const entry={amount:money($('#amount').value),category:$('#category').value,tags:readTags()};return details?action('opening_details',{entries:[entry],date:$('#expense-date').value}):action('expense',{...entry,date:$('#expense-date').value});});
  const readTags=tagPicker($('#expense-tags'),Array.isArray(draft.tags)?draft.tags:[]);dateTiles('expense-date');categoryTiles($('#category'));
@@ -573,7 +706,7 @@ function fitVisibleViewport(){
  const editing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');document.body.classList.toggle('keyboard-open',editing&&height<window.innerHeight-120);
  if(modal.open){modal.style.top=Math.max(top+8,top+height-modal.getBoundingClientRect().height-8)+'px';}
  const field=document.activeElement;if(!editing||field.type==='range'||field.type==='checkbox')return;
- const r=field.getBoundingClientRect(),header=document.querySelector('.header').getBoundingClientRect(),lower=top+height-20,upper=modal.open?Math.max(top+64,$('.modal-head').getBoundingClientRect().bottom+8):Math.max(top+16,header.bottom+12);let delta=0;if(r.bottom>lower)delta=r.bottom-lower;else if(r.top<upper)delta=r.top-upper;if(delta){if(modal.open)modal.scrollTop+=delta;else window.scrollBy(0,delta);}
+ const r=field.getBoundingClientRect(),header=document.querySelector('.header').getBoundingClientRect(),lower=top+height-20,upper=modal.open?Math.max(top+64,$('.modal-head').getBoundingClientRect().bottom+8):Math.max(top+16,header.bottom+12);let delta=0;if(r.bottom>lower)delta=r.bottom-lower;else if(r.top<upper)delta=r.top-upper;if(delta){const dialog=field.closest('dialog[open]');if(dialog)dialog.scrollTop+=delta;else window.scrollBy(0,delta);}
 }
 if(window.visualViewport){for(const event of ['resize','scroll'])window.visualViewport.addEventListener(event,()=>requestAnimationFrame(fitVisibleViewport));}
 window.addEventListener('resize',()=>requestAnimationFrame(fitVisibleViewport));document.addEventListener('focusin',()=>requestAnimationFrame(fitVisibleViewport));document.addEventListener('focusout',()=>requestAnimationFrame(fitVisibleViewport));modal.addEventListener('close',()=>{modal.style.top='';document.body.classList.remove('keyboard-open');});fitVisibleViewport();
