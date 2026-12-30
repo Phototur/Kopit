@@ -25,14 +25,18 @@ window.KopitFinance=(()=>{
     const value=p.date;if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value>today||value.slice(0,7)!==s.month||!Number.isFinite(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw Error('Выберите день текущего месяца не позднее сегодня.');
    }
    const spent=()=>((s.opening?.month===s.month?s.opening.spent:0)||0)+s.transactions.filter(t=>t.kind==='expense'&&t.date.startsWith(s.month)).reduce((a,t)=>a+t.amount,0);
-   if(p.action==='budget'){
+   if(p.action==='income'){
+    const n=amount(p.amount),before={balance:s.balance,reserve:s.reserve,free:s.free};
+    s.free+=n;const transfer=Math.min(s.free,Math.max(0,s.budget-s.reserve));s.reserve+=transfer;s.free-=transfer;
+    record('income',n,s.manual_month_close?{funding:Object.fromEntries(Object.entries(before).map(([k,v])=>[k,s[k]-v]))}:{});
+   }else if(p.action==='budget'){
     const value=amount(p.amount);if(s.categories.reduce((n,c)=>n+(c.limit||0),0)>value)throw Error('Сначала уменьшите лимиты категорий.');s.budget=value;
    }else if(p.action==='allocate'){
     if(!p.allocations||typeof p.allocations!=='object'||Array.isArray(p.allocations))throw Error('Некорректное распределение.');
     const reserve=amount(p.reserve_amount??0,true),entries=Object.entries(p.allocations),total=entries.reduce((n,[,v])=>n+amount(v,true),0)+reserve;
     if(!entries.length&&!reserve)throw Error('Некорректное распределение.');
     if(total>s.free)throw Error('Для распределения не хватает денег.');
-    if(s.reserve<s.budget+Math.max(0,-s.balance)||s.balance+spent()<s.budget)throw Error('Сначала обеспечьте текущий и следующий месяц.');
+    if(s.reserve<s.budget)throw Error('Сначала обеспечьте следующий месяц.');
     for(const [id,v] of entries){const g=s.goals.find(g=>g.id===id);if(!g)throw Error('Запись не найдена.');g.saved+=v;if(v)record('allocation',v,{goal_name:g.name,...(s.manual_month_close?{goal_id:g.id}:{})});}
     s.reserve+=reserve;if(reserve)record('allocation',reserve,{goal_name:'Резерв будущих зарплат',reserve_transfer:true});s.free-=total;
    }else if(p.action==='opening_set'||p.action==='opening_details'){
@@ -107,8 +111,8 @@ window.KopitFinance=(()=>{
    let [year,m]=s.month.split('-').map(Number);if(m===12){year++;m=1;}else m++;
    s.month=`${year}-${String(m).padStart(2,'0')}`;
    let excess=s.salary_version===2?0:Math.max(0,s.balance-s.budget);s.balance-=excess;s.free+=excess;
-   let transfer=Math.min(s.reserve,Math.max(0,s.budget-s.balance));s.reserve-=transfer;s.balance+=transfer;
-   transfer=Math.min(s.free,Math.max(0,s.budget-s.balance));s.free-=transfer;s.balance+=transfer;
+   let transfer=Math.min(s.reserve,Math.max(0,s.budget-(s.salary_version===2?Math.max(0,s.balance):s.balance)));s.reserve-=transfer;s.balance+=transfer;
+   if(s.salary_version!==2){transfer=Math.min(s.free,Math.max(0,s.budget-s.balance));s.free-=transfer;s.balance+=transfer;}
    transfer=Math.min(s.free,Math.max(0,s.budget-s.reserve));s.free-=transfer;s.reserve+=transfer;
    changed=true;
   }
